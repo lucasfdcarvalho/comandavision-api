@@ -14,6 +14,6 @@ public record CancelarComandaRequest(
 
     public CancelarComandaRequest {
         // Normaliza antes da validação: "  ab  " tem menos de 3 caracteres úteis.
-        motivo = motivo == null ? null : motivo.strip();
+        motivo = br.com.comandavision.api.comanda.Comanda.normalizarMotivo(motivo);
     }
 }

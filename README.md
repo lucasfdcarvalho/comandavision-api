@@ -223,3 +223,11 @@ Esta alteração foi preparada em branch isolada; nenhum deploy ou migração de
 - Não reverter a migração apagando auditoria. Em caso de falha no lançamento, desabilitar temporariamente a operação ou aplicar correção progressiva preservando os dados.
 
 Validação local: Maven offline com `-Dtest=!ComandavisionApiApplicationTests`, PostgreSQL 18 descartável restrito ao localhost e mocks do provedor. O teste `contextLoads` foi excluído porque inicia a configuração real da aplicação. Nenhuma consulta ao banco de produção ou cobrança real foi realizada. A aprovação local não substitui homologação visual do aplicativo nem teste de implantação.
+### Validação HTTP integrada isolada
+
+`ComandaCancelamentoHttpPostgresTest` inicia Tomcat real em porta aleatória no endereço `127.0.0.1`, usa os filtros de segurança/controladores/serviços/repositórios reais e PostgreSQL descartável. A autenticação usa tokens HS256 sintéticos exclusivos de teste, não credenciais Supabase. Abrange permissões DONO/FUNCIONARIO, ausência/expiração/adulteração de token, papel inválido, motivos inválidos e limites, autor forjado, persistência do histórico, impedimento de mutações e pagamentos após cancelar, cobrança Pix expirada localmente e dez corridas HTTP entre fechar/cancelar.
+
+A configuração `CancelamentoHttpFixture` existe somente em `src/test`, usa `@TestConfiguration`, não faz component scan e ignora o arquivo de configuração real. Não carrega clientes Supabase/MercadoPago. Exige o mesmo banco local descartável `comandavision_test` dos demais testes PostgreSQL. Para a suíte, usar `mvn -o -Dtest=ComandaCancelamentoHttpPostgresTest test` com as variáveis de teste locais. Nunca executar suites que recriam o schema enquanto o harness estiver sendo usado na validação visual.
+
+Esses testes comprovam a integração HTTP/API/banco local. Não validam assinatura/infraestrutura de autenticação Supabase de produção, cobrança real, comportamento visual nativo Android/iOS nem publicação. Tokens e chave sintética de fixture não devem ser usados fora do harness local.
+Resultado da rodada ampliada local: 203 testes, zero falhas/erros/ignorados. O teste de inicializacao real contextLoads permaneceu excluido. A rodada encontrou e corrigiu aceitacao de motivos visualmente vazios com NBSP/BOM; DTO e dominio agora compartilham normalizacao de espacos Unicode.

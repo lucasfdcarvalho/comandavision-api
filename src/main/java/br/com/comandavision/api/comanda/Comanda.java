@@ -133,6 +133,12 @@ public class Comanda {
     // Autor e data vêm do servidor. Os itens não são alterados: o cancelamento preserva
     // o que foi lançado. fechadaEm continua sendo preenchida porque o dashboard lista
     // comandas encerradas (FECHADA e CANCELADA) por essa data.
+    public static String normalizarMotivo(String motivo) {
+        // Inclui NBSP e BOM, que String.strip() nao remove mas sao espacos no cliente.
+        return motivo == null ? null : motivo.replaceAll(
+                "^[\\p{javaWhitespace}\\p{Z}\uFEFF]+|[\\p{javaWhitespace}\\p{Z}\uFEFF]+$", "");
+    }
+
     public void cancelar(String motivo, UUID autorId, String autorNome) {
         if (this.status != StatusComanda.ABERTA) {
             throw new IllegalStateException("Somente uma comanda aberta pode ser cancelada");
@@ -140,7 +146,7 @@ public class Comanda {
         if (autorId == null) {
             throw new CancelamentoComandaInvalidoException("O usuário responsável pelo cancelamento é obrigatório");
         }
-        String motivoNormalizado = motivo == null ? null : motivo.strip();
+        String motivoNormalizado = normalizarMotivo(motivo);
         if (motivoNormalizado == null
                 || motivoNormalizado.codePointCount(0, motivoNormalizado.length()) < MOTIVO_MINIMO
                 || motivoNormalizado.length() > MOTIVO_MAXIMO) {

@@ -112,4 +112,14 @@ public class ComandaTest {
 
         assertThrows(IllegalStateException.class, () -> comanda.fechar());
     }
+    @Test
+    void motivoComApenasEspacosUnicodeNaoPodeSerUsado() {
+        for (String motivo : new String[]{"\u00a0\u00a0\u00a0", "\ufeff\ufeff\ufeff", "\u3000\u3000\u3000", " \u00a0 \ufeff "}) {
+            Comanda comanda = new Comanda("Fixture", null);
+            assertThrows(CancelamentoComandaInvalidoException.class,
+                    () -> comanda.cancelar(motivo, java.util.UUID.randomUUID(), null));
+            assertEquals(StatusComanda.ABERTA, comanda.getStatus());
+        }
+        assertEquals("abc", Comanda.normalizarMotivo("\u00a0\ufeff abc \u3000"));
+    }
 }
