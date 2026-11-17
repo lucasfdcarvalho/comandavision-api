@@ -11,9 +11,31 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ComandaRepository extends JpaRepository<Comanda, Long> {
+    // Trava a linha da comanda até o fim da transação. Toda mutação de comanda e de seus
+    // itens, e a criação de pagamentos (manual e Pix), passam por aqui primeiro: a ordem
+    // de travas é sempre comanda -> pagamento, nunca o inverso.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select comanda from Comanda comanda where comanda.id = :id")
     Optional<Comanda> findByIdForUpdate(@Param("id") Long id);
+
+    // Qualquer status conta (inclusive CANCELADO/ESTORNADO): o cancelamento da comanda
+    // é bloqueado de forma conservadora quando houve qualquer movimentação financeira.
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM comandavision.pagamentos
+                WHERE comanda_id = :comandaId
+            )
+            """, nativeQuery = true)
+    boolean existePagamentoVinculado(@Param("comandaId") Long comandaId);
+
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM comandavision.cobrancas_pix cobranca
+                JOIN comandavision.pagamentos pagamento ON pagamento.id = cobranca.pagamento_id
+                WHERE pagamento.comanda_id = :comandaId
+            )
+            """, nativeQuery = true)
+    boolean existeCobrancaPixVinculada(@Param("comandaId") Long comandaId);
 
     // Usa a mesma expressão do índice único, incluindo registros anteriores à migração.
     @Query(value = """

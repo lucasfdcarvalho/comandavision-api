@@ -128,17 +128,21 @@ Todos os endpoints em `/api/**`, exceto os explicitamente públicos, exigem `Aut
 
 ## Banco e migrações
 
-O Flyway executa automaticamente ao iniciar a aplicação. As migrações existentes estão em `src/main/resources/db/migration` e cobrem as versões V1 a V11.
+O Flyway executa automaticamente ao iniciar a aplicação. As migrações existentes estão em `src/main/resources/db/migration` e cobrem as versões V1 a V12.
 
 Regras para novas alterações:
 
 1. nunca edite uma migração já aplicada;
-2. crie a próxima versão, começando por V12;
+2. crie a próxima versão, começando por V13;
 3. teste a sequência completa em banco descartável;
 4. faça backup lógico antes de uma migração publicada;
 5. prefira uma migração corretiva posterior a restaurar o banco sobre dados novos.
 
-V10 adiciona a chave de idempotência dos pagamentos. V11 registra motivo, usuário e data das correções manuais.
+V10 adiciona a chave de idempotência dos pagamentos. V11 registra motivo, usuário e data das correções manuais. V12 adiciona a auditoria do cancelamento de comandas (autor, nome opcional, motivo e data), anulável para o histórico anterior, e um gatilho que impede reabrir comanda cancelada ou alterar essa auditoria.
+
+### Cancelamento de comanda
+
+`PATCH /api/comandas/{id}/cancelar` com corpo `{"motivo": "..."}` (3 a 500 caracteres após remover espaços nas extremidades). DONO e FUNCIONARIO podem cancelar uma comanda `ABERTA`, com ou sem itens; os itens e valores são preservados. O autor é o `sub` do JWT e a data é do servidor. A comanda é recusada (409) se não estiver aberta ou se tiver qualquer pagamento ou cobrança Pix vinculada, em qualquer status. O cancelamento não estorna nem cancela cobranças.
 
 ## Pagamentos e Pix
 
@@ -206,3 +210,16 @@ Antes de atualizar `main`:
 - não inclua secrets no Git.
 
 Migrações aplicadas não possuem rollback automático. A ausência de erros no build não garante que Mercado Pago, Supabase Auth ou o aplicativo estejam configurados corretamente no ambiente publicado.
+
+### Publicação coordenada do cancelamento auditável
+
+Esta alteração foi preparada em branch isolada; nenhum deploy ou migração de produção foi realizado.
+
+- Publicar API e aplicativo de forma coordenada. O aplicativo antigo envia cancelamento sem corpo e receberá 400 na API nova: não existe fallback sem motivo.
+- A V12 adiciona colunas anuláveis e não preenche dados inventados no histórico. Antes de publicar, seguir o backup lógico e procedimento de homologação do projeto.
+- A V12 também recusa uma nova transição para CANCELADA sem autor, motivo e data. Uma instância antiga da API não deve coexistir atendendo cancelamentos após a migração; ela falhará em vez de criar cancelamento sem auditoria.
+- Cancelamentos legados permanecem legíveis, sem autor/motivo quando não registrados. O nome do autor fica nulo nesta versão; o UUID autenticado é preservado e exibido como alternativa pelo aplicativo.
+- Qualquer pagamento ou cobrança Pix vinculado bloqueia o cancelamento, mesmo cancelado/estornado. Não há estorno automático nem alteração da reconciliação/webhook.
+- Não reverter a migração apagando auditoria. Em caso de falha no lançamento, desabilitar temporariamente a operação ou aplicar correção progressiva preservando os dados.
+
+Validação local: Maven offline com `-Dtest=!ComandavisionApiApplicationTests`, PostgreSQL 18 descartável restrito ao localhost e mocks do provedor. O teste `contextLoads` foi excluído porque inicia a configuração real da aplicação. Nenhuma consulta ao banco de produção ou cobrança real foi realizada. A aprovação local não substitui homologação visual do aplicativo nem teste de implantação.

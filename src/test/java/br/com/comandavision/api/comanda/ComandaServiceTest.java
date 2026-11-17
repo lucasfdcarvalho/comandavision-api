@@ -2,17 +2,22 @@ package br.com.comandavision.api.comanda;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,6 +34,7 @@ import br.com.comandavision.api.categoria.Categoria;
 import br.com.comandavision.api.categoria.CategoriaInativaException;
 import br.com.comandavision.api.comanda.dto.AdicionarItemComandaRequest;
 import br.com.comandavision.api.comanda.dto.AtualizarItemComandaRequest;
+import br.com.comandavision.api.comanda.dto.CancelarComandaRequest;
 import br.com.comandavision.api.comanda.dto.ComandaDetalhadaResponse;
 import br.com.comandavision.api.comanda.dto.CriarComandaRequest;
 import br.com.comandavision.api.pagamento.SituacaoPagamento;
@@ -138,7 +144,7 @@ public class ComandaServiceTest {
         Long comandaId = 10L;
         Comanda comanda = new Comanda("Mesa 10", null);
 
-        when(comandaRepository.findById(comandaId))
+        when(comandaRepository.findByIdForUpdate(comandaId))
                 .thenReturn(Optional.of(comanda));
 
         when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(comandaId))
@@ -159,7 +165,7 @@ public class ComandaServiceTest {
                 2,
                 null);
 
-        when(comandaRepository.findById(comandaId))
+        when(comandaRepository.findByIdForUpdate(comandaId))
                 .thenReturn(Optional.of(comanda));
 
         assertThrows(
@@ -184,7 +190,7 @@ public class ComandaServiceTest {
                 3,
                 "Observação alterada");
 
-        when(comandaRepository.findById(comandaId))
+        when(comandaRepository.findByIdForUpdate(comandaId))
                 .thenReturn(Optional.of(comanda));
 
         when(itemComandaRepository
@@ -219,7 +225,7 @@ public class ComandaServiceTest {
                 2,
                 null);
 
-        when(comandaRepository.findById(comandaId))
+        when(comandaRepository.findByIdForUpdate(comandaId))
                 .thenReturn(Optional.of(comanda));
 
         when(itemComandaRepository
@@ -262,7 +268,7 @@ public class ComandaServiceTest {
                 1,
                 null);
 
-        when(comandaRepository.findById(comandaId))
+        when(comandaRepository.findByIdForUpdate(comandaId))
                 .thenReturn(Optional.of(comanda));
 
         when(produtoRepository.findById(5L))
@@ -273,5 +279,222 @@ public class ComandaServiceTest {
                 () -> comandaService.adicionarItem(comandaId, request));
 
         verifyNoInteractions(itemComandaRepository);
+    }
+
+    // ---- Cancelamento auditável ----
+
+    private static final UUID AUTOR = UUID.fromString("b35bbcb0-1128-45a2-bd16-cb8d99be154f");
+
+    private static ItemComanda item(Comanda comanda, String preco, int quantidade) {
+        Produto produto = new Produto(new Categoria("Bebidas", null), "Suco", null, new BigDecimal(preco));
+        return new ItemComanda(comanda, produto, quantidade, "sem gelo");
+    }
+
+    private static Comanda comandaCancelada() {
+        Comanda comanda = new Comanda("Mesa 10", null);
+        comanda.cancelar("Cancelada anteriormente", UUID.fromString("35f72406-1291-45cb-a637-8404a687c931"), null);
+        return comanda;
+    }
+
+    @Test
+    void deveCancelarComandaAbertaSemItensRegistrandoAuditoria() {
+        Long comandaId = 10L;
+        Comanda comanda = new Comanda("Mesa 10", null);
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+        when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(comandaId)).thenReturn(List.of());
+
+        ComandaDetalhadaResponse resposta = comandaService.cancelar(
+                comandaId, new CancelarComandaRequest("  Cliente desistiu  "), AUTOR);
+
+        assertEquals(StatusComanda.CANCELADA, resposta.status());
+        assertEquals(AUTOR, resposta.canceladaPor());
+        assertNull(resposta.canceladaPorNome());
+        assertEquals("Cliente desistiu", resposta.motivoCancelamento());
+        assertNotNull(resposta.canceladaEm());
+        assertTrue(resposta.itens().isEmpty());
+        assertEquals(BigDecimal.ZERO, resposta.total());
+        verify(comandaRepository).existePagamentoVinculado(comandaId);
+        verify(comandaRepository).existeCobrancaPixVinculada(comandaId);
+        verify(comandaRepository, never()).findById(any());
+    }
+
+    @Test
+    void deveCancelarComandaAbertaComItensPreservandoItensEValores() {
+        Long comandaId = 10L;
+        Comanda comanda = new Comanda("Mesa 10", null);
+        ItemComanda suco = item(comanda, "6.00", 2);
+        ItemComanda agua = item(comanda, "3.50", 1);
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+        when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(comandaId)).thenReturn(List.of(suco, agua));
+
+        ComandaDetalhadaResponse resposta = comandaService.cancelar(
+                comandaId, new CancelarComandaRequest("Pedido lançado na mesa errada"), AUTOR);
+
+        assertEquals(StatusComanda.CANCELADA, resposta.status());
+        assertEquals(2, resposta.itens().size());
+        assertEquals(new BigDecimal("15.50"), resposta.total());
+        assertEquals(2, suco.getQuantidade());
+        assertEquals(new BigDecimal("6.00"), suco.getPrecoUnitario());
+        assertEquals("sem gelo", suco.getObservacao());
+        // Nenhum item é removido nem alterado pelo cancelamento.
+        verify(itemComandaRepository).findByComandaIdOrderByCriadoEmAsc(comandaId);
+        verifyNoMoreInteractions(itemComandaRepository);
+    }
+
+    @Test
+    void deveGravarComoAutorSomenteOUsuarioAutenticadoRecebido() {
+        Long comandaId = 10L;
+        UUID outroUsuario = UUID.fromString("35f72406-1291-45cb-a637-8404a687c931");
+        Comanda comanda = new Comanda("Mesa 10", null);
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+        when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(comandaId)).thenReturn(List.of());
+
+        comandaService.cancelar(comandaId, new CancelarComandaRequest("Cliente desistiu"), outroUsuario);
+
+        assertEquals(outroUsuario, comanda.getCanceladaPor());
+    }
+
+    @Test
+    void naoDeveCancelarSemUsuarioAutenticado() {
+        assertThrows(CancelamentoComandaInvalidoException.class,
+                () -> comandaService.cancelar(10L, new CancelarComandaRequest("Cliente desistiu"), null));
+
+        verifyNoInteractions(comandaRepository, itemComandaRepository);
+    }
+
+    @Test
+    void naoDeveCancelarSemCorpo() {
+        assertThrows(CancelamentoComandaInvalidoException.class,
+                () -> comandaService.cancelar(10L, null, AUTOR));
+
+        verifyNoInteractions(comandaRepository, itemComandaRepository);
+    }
+
+    @Test
+    void naoDeveCancelarComMotivoInvalidoMesmoSemPassarPelaValidacaoHttp() {
+        Long comandaId = 10L;
+        for (String motivo : new String[] { null, "", "   ", " ab ", "a".repeat(501) }) {
+            Comanda comanda = new Comanda("Mesa 10", null);
+            when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+            when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(comandaId)).thenReturn(List.of());
+
+            assertThrows(CancelamentoComandaInvalidoException.class,
+                    () -> comandaService.cancelar(comandaId, new CancelarComandaRequest(motivo), AUTOR));
+
+            assertEquals(StatusComanda.ABERTA, comanda.getStatus());
+            assertNull(comanda.getCanceladaPor());
+        }
+    }
+
+    @Test
+    void naoDeveCancelarComandaInexistente() {
+        when(comandaRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ComandaNaoEncontradaException.class,
+                () -> comandaService.cancelar(99L, new CancelarComandaRequest("Cliente desistiu"), AUTOR));
+    }
+
+    @Test
+    void naoDeveCancelarComandaFechada() {
+        Long comandaId = 10L;
+        Comanda comanda = new Comanda("Mesa 10", null);
+        comanda.fechar();
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+
+        assertThrows(ComandaNaoEstaAbertaException.class,
+                () -> comandaService.cancelar(comandaId, new CancelarComandaRequest("Cliente desistiu"), AUTOR));
+
+        assertEquals(StatusComanda.FECHADA, comanda.getStatus());
+        assertNull(comanda.getCanceladaPor());
+        verify(comandaRepository, never()).existePagamentoVinculado(any());
+        verifyNoInteractions(itemComandaRepository);
+    }
+
+    @Test
+    void naoDeveCancelarNovamenteComandaCancelada() {
+        Long comandaId = 10L;
+        Comanda comanda = comandaCancelada();
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+
+        assertThrows(ComandaNaoEstaAbertaException.class,
+                () -> comandaService.cancelar(comandaId, new CancelarComandaRequest("Outro motivo"), AUTOR));
+
+        assertEquals("Cancelada anteriormente", comanda.getMotivoCancelamento());
+        verifyNoInteractions(itemComandaRepository);
+    }
+
+    @Test
+    void naoDeveCancelarComandaComQualquerPagamentoVinculado() {
+        Long comandaId = 10L;
+        Comanda comanda = new Comanda("Mesa 10", null);
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+        when(comandaRepository.existePagamentoVinculado(comandaId)).thenReturn(true);
+
+        assertThrows(ComandaComMovimentacaoFinanceiraException.class,
+                () -> comandaService.cancelar(comandaId, new CancelarComandaRequest("Cliente desistiu"), AUTOR));
+
+        assertEquals(StatusComanda.ABERTA, comanda.getStatus());
+        assertNull(comanda.getCanceladaEm());
+        verifyNoInteractions(itemComandaRepository);
+    }
+
+    @Test
+    void naoDeveCancelarComandaComCobrancaPixVinculada() {
+        Long comandaId = 10L;
+        Comanda comanda = new Comanda("Mesa 10", null);
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+        when(comandaRepository.existePagamentoVinculado(comandaId)).thenReturn(false);
+        when(comandaRepository.existeCobrancaPixVinculada(comandaId)).thenReturn(true);
+
+        assertThrows(ComandaComMovimentacaoFinanceiraException.class,
+                () -> comandaService.cancelar(comandaId, new CancelarComandaRequest("Cliente desistiu"), AUTOR));
+
+        assertEquals(StatusComanda.ABERTA, comanda.getStatus());
+        verifyNoInteractions(itemComandaRepository);
+    }
+
+    @Test
+    void comandaCanceladaRecusaTodasAsMutacoesComuns() {
+        Long comandaId = 10L;
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comandaCancelada()));
+
+        assertThrows(ComandaNaoEstaAbertaException.class,
+                () -> comandaService.adicionarItem(comandaId, new AdicionarItemComandaRequest(5L, 1, null)));
+        assertThrows(ComandaNaoEstaAbertaException.class,
+                () -> comandaService.atualizarItem(comandaId, 50L, new AtualizarItemComandaRequest(2, null)));
+        assertThrows(ComandaNaoEstaAbertaException.class,
+                () -> comandaService.removerItem(comandaId, 50L));
+        assertThrows(ComandaNaoEstaAbertaException.class,
+                () -> comandaService.fechar(comandaId));
+
+        verifyNoInteractions(itemComandaRepository, produtoRepository);
+    }
+
+    @Test
+    void todasAsMutacoesTravamAComandaAntesDeAlterar() {
+        Long comandaId = 10L;
+        Long itemId = 50L;
+        Comanda comanda = new Comanda("Mesa 10", null);
+        Produto produto = new Produto(new Categoria("Bebidas", null), "Suco", null, new BigDecimal("6.00"));
+        ItemComanda existente = new ItemComanda(comanda, produto, 1, null);
+        when(comandaRepository.findByIdForUpdate(comandaId)).thenReturn(Optional.of(comanda));
+        when(produtoRepository.findById(5L)).thenReturn(Optional.of(produto));
+        when(itemComandaRepository.save(any(ItemComanda.class))).thenAnswer(chamada -> chamada.getArgument(0));
+        when(itemComandaRepository.findByIdAndComandaId(itemId, comandaId)).thenReturn(Optional.of(existente));
+        when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(comandaId)).thenReturn(List.of(existente));
+
+        comandaService.adicionarItem(comandaId, new AdicionarItemComandaRequest(5L, 1, null));
+        comandaService.atualizarItem(comandaId, itemId, new AtualizarItemComandaRequest(3, null));
+        comandaService.removerItem(comandaId, itemId);
+        comandaService.fechar(comandaId);
+
+        Comanda outra = new Comanda("Mesa 11", null);
+        when(comandaRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(outra));
+        when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(11L)).thenReturn(List.of());
+        comandaService.cancelar(11L, new CancelarComandaRequest("Cliente desistiu"), AUTOR);
+
+        verify(comandaRepository, times(4)).findByIdForUpdate(comandaId);
+        verify(comandaRepository).findByIdForUpdate(11L);
+        verify(comandaRepository, never()).findById(any());
     }
 }

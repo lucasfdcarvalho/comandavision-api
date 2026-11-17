@@ -1,7 +1,10 @@
 package br.com.comandavision.api.comanda;
 
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import br.com.comandavision.api.exception.ErroResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import br.com.comandavision.api.comanda.dto.AdicionarItemComandaRequest;
 import br.com.comandavision.api.comanda.dto.ComandaAReceberResponse;
 import br.com.comandavision.api.comanda.dto.AtualizarItemComandaRequest;
+import br.com.comandavision.api.comanda.dto.CancelarComandaRequest;
 import br.com.comandavision.api.comanda.dto.ComandaResponse;
 import br.com.comandavision.api.comanda.dto.CriarComandaRequest;
 import br.com.comandavision.api.comanda.dto.ItemComandaResponse;
@@ -138,14 +142,19 @@ public class ComandaController {
         return comandaService.fechar(id);
     }
 
-    @Operation(summary = "Cancelar comanda", description = "Cancela uma comanda existente")
+    @Operation(summary = "Cancelar comanda", description = "Cancela uma comanda ABERTA, com ou sem itens, registrando motivo, autor e data. Os itens são preservados. Recusa comandas com qualquer pagamento ou cobrança Pix vinculada")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Comanda cancelada com sucesso"),
-            @ApiResponse(responseCode = "400", description = "A comanda não pode ser cancelada", content = @Content(schema = @Schema(implementation = ErroResponse.class))),
-            @ApiResponse(responseCode = "404", description = "Comanda não encontrada", content = @Content(schema = @Schema(implementation = ErroResponse.class)))
+            @ApiResponse(responseCode = "400", description = "Motivo ausente ou inválido", content = @Content(schema = @Schema(implementation = ErroResponse.class))),
+            @ApiResponse(responseCode = "404", description = "Comanda não encontrada", content = @Content(schema = @Schema(implementation = ErroResponse.class))),
+            @ApiResponse(responseCode = "409", description = "A comanda não está aberta ou possui pagamento/cobrança Pix", content = @Content(schema = @Schema(implementation = ErroResponse.class)))
     })
     @PatchMapping("/{id}/cancelar")
-    public ComandaDetalhadaResponse cancelar(@PathVariable Long id) {
-        return comandaService.cancelar(id);
+    public ComandaDetalhadaResponse cancelar(
+            @PathVariable Long id,
+            @Valid @RequestBody CancelarComandaRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        // O autor vem do token validado, nunca do corpo da requisição.
+        return comandaService.cancelar(id, request, UUID.fromString(jwt.getSubject()));
     }
 }

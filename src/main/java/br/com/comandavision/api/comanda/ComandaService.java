@@ -6,8 +6,10 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.postgresql.util.PSQLException;
 import org.springframework.stereotype.Service;
 import java.util.List;
+import java.util.UUID;
 
 import br.com.comandavision.api.comanda.dto.AdicionarItemComandaRequest;
+import br.com.comandavision.api.comanda.dto.CancelarComandaRequest;
 import br.com.comandavision.api.comanda.dto.ComandaResponse;
 import br.com.comandavision.api.comanda.dto.ComandaAReceberResponse;
 import br.com.comandavision.api.comanda.dto.CriarComandaRequest;
@@ -91,19 +93,28 @@ public class ComandaService {
         return ComandaDetalhadaResponse.from(comanda, itens);
     }
 
-    @Transactional
-    public ItemComandaResponse adicionarItem(
-            Long comandaId,
-            AdicionarItemComandaRequest request) {
-
-        Comanda comanda = comandaRepository.findById(comandaId)
-                .orElseThrow(() -> new ComandaNaoEncontradaException(comandaId));
+    // Toda mutação trava a comanda antes de verificar o status: duas operações
+    // simultâneas (ex.: cancelar e adicionar item) são serializadas, e a segunda
+    // enxerga o status já gravado pela primeira.
+    private Comanda travarAberta(Long id) {
+        Comanda comanda = comandaRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ComandaNaoEncontradaException(id));
 
         if (!comanda.estaAberta()) {
             throw new ComandaNaoEstaAbertaException(
                     comanda.getId(),
                     comanda.getStatus());
         }
+
+        return comanda;
+    }
+
+    @Transactional
+    public ItemComandaResponse adicionarItem(
+            Long comandaId,
+            AdicionarItemComandaRequest request) {
+
+        Comanda comanda = travarAberta(comandaId);
 
         Produto produto = produtoRepository.findById(request.produtoId())
                 .orElseThrow(() -> new ProdutoNaoEncontradoException(request.produtoId()));
@@ -133,14 +144,7 @@ public class ComandaService {
             Long itemId,
             AtualizarItemComandaRequest request) {
 
-        Comanda comanda = comandaRepository.findById(comandaId)
-                .orElseThrow(() -> new ComandaNaoEncontradaException(comandaId));
-
-        if (!comanda.estaAberta()) {
-            throw new ComandaNaoEstaAbertaException(
-                    comanda.getId(),
-                    comanda.getStatus());
-        }
+        travarAberta(comandaId);
 
         ItemComanda item = itemComandaRepository
                 .findByIdAndComandaId(itemId, comandaId)
@@ -156,14 +160,7 @@ public class ComandaService {
 
     @Transactional
     public void removerItem(Long comandaId, Long itemId) {
-        Comanda comanda = comandaRepository.findById(comandaId)
-                .orElseThrow(() -> new ComandaNaoEncontradaException(comandaId));
-
-        if (!comanda.estaAberta()) {
-            throw new ComandaNaoEstaAbertaException(
-                    comanda.getId(),
-                    comanda.getStatus());
-        }
+        travarAberta(comandaId);
 
         ItemComanda item = itemComandaRepository
                 .findByIdAndComandaId(itemId, comandaId)
@@ -176,14 +173,7 @@ public class ComandaService {
 
     @Transactional
     public ComandaDetalhadaResponse fechar(Long id) {
-        Comanda comanda = comandaRepository.findById(id)
-                .orElseThrow(() -> new ComandaNaoEncontradaException(id));
-
-        if (!comanda.estaAberta()) {
-            throw new ComandaNaoEstaAbertaException(
-                    comanda.getId(),
-                    comanda.getStatus());
-        }
+        Comanda comanda = travarAberta(id);
 
         List<ItemComanda> itens = itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(id);
 
@@ -196,20 +186,34 @@ public class ComandaService {
         return ComandaDetalhadaResponse.from(comanda, itens);
     }
 
+    // DONO e FUNCIONARIO podem cancelar uma comanda ABERTA, com ou sem itens. Os itens e
+    // seus valores são preservados. O autor vem sempre do JWT (nunca do corpo).
+    //
+    // Pagamentos e cobranças Pix só são criados com a comanda travada (findByIdForUpdate),
+    // então, com a trava obtida aqui, o conjunto verificado abaixo não cresce até o commit.
+    // O webhook do Pix só altera pagamentos que já existem; como qualquer pagamento
+    // bloqueia o cancelamento, um Pix aprovado tarde nunca cai em comanda cancelada por aqui.
     @Transactional
-    public ComandaDetalhadaResponse cancelar(Long id) {
-        Comanda comanda = comandaRepository.findById(id)
-                .orElseThrow(() -> new ComandaNaoEncontradaException(id));
+    public ComandaDetalhadaResponse cancelar(Long id, CancelarComandaRequest request, UUID autorId) {
+        if (autorId == null) {
+            throw new CancelamentoComandaInvalidoException("O usuário responsável pelo cancelamento é obrigatório");
+        }
+        if (request == null) {
+            throw new CancelamentoComandaInvalidoException("O motivo do cancelamento é obrigatório");
+        }
 
-        if (!comanda.estaAberta()) {
-            throw new ComandaNaoEstaAbertaException(
-                    comanda.getId(),
-                    comanda.getStatus());
+        Comanda comanda = travarAberta(id);
+
+        if (comandaRepository.existePagamentoVinculado(id)
+                || comandaRepository.existeCobrancaPixVinculada(id)) {
+            throw new ComandaComMovimentacaoFinanceiraException(id);
         }
 
         List<ItemComanda> itens = itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(id);
 
-        comanda.cancelar();
+        // Não há fonte confiável de nome no servidor sem consultar o Supabase (rede).
+        // O user_metadata do JWT pode ser editado pelo próprio usuário, então não é usado.
+        comanda.cancelar(request.motivo(), autorId, null);
 
         return ComandaDetalhadaResponse.from(comanda, itens);
     }

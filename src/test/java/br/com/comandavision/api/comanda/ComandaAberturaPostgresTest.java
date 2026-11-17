@@ -107,7 +107,9 @@ class ComandaAberturaPostgresTest {
     @Test
     void permiteReutilizarDepoisDeCancelar() throws Exception {
         abrir("Mesa 01").andExpect(status().isCreated());
-        mvc.perform(patch("/api/comandas/1/cancelar")).andExpect(status().isOk());
+        // O controller lê o autor do JWT; este teste não sobe a segurança, então chama o serviço.
+        service.cancelar(1L, new br.com.comandavision.api.comanda.dto.CancelarComandaRequest("Cliente desistiu"),
+                java.util.UUID.fromString("b35bbcb0-1128-45a2-bd16-cb8d99be154f"));
         abrir("mesa 01").andExpect(status().isCreated());
     }
 
