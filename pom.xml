@@ -91,6 +91,19 @@
 
 	<build>
 		<plugins>
+			<!-- Test forks must not inherit credentials or external Spring config. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<excludedEnvironmentVariables>SUPABASE_DB_URL,SUPABASE_DB_USERNAME,SUPABASE_DB_PASSWORD,SUPABASE_URL,SUPABASE_PROJECT_URL,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_JWT_ISSUER_URI,SUPABASE_JWK_SET_URI,MERCADOPAGO_ACCESS_TOKEN,MERCADOPAGO_WEBHOOK_SECRET,MERCADOPAGO_EMAIL_PAGADOR,SPRING_APPLICATION_JSON,SPRING_CONFIG_LOCATION,SPRING_CONFIG_ADDITIONAL_LOCATION,SPRING_CONFIG_IMPORT,SPRING_DATASOURCE_URL,SPRING_DATASOURCE_USERNAME,SPRING_DATASOURCE_PASSWORD,SPRING_FLYWAY_URL,SPRING_FLYWAY_USER,SPRING_FLYWAY_PASSWORD</excludedEnvironmentVariables>
+					<systemPropertyVariables>
+						<spring.config.location>optional:classpath:/isolated-test-only.properties</spring.config.location>
+						<spring.config.additional-location></spring.config.additional-location>
+						<spring.config.import></spring.config.import>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
