@@ -55,7 +55,7 @@ class SegurancaComandaTest {
     }
 
     private static MockHttpServletRequestBuilder cancelar(String corpo) {
-        MockHttpServletRequestBuilder requisicao = patch("/api/comandas/10/cancelar");
+        MockHttpServletRequestBuilder requisicao = patch("/api/comandas/10/cancelar-com-motivo");
         return corpo == null ? requisicao : requisicao.contentType(MediaType.APPLICATION_JSON).content(corpo);
     }
 

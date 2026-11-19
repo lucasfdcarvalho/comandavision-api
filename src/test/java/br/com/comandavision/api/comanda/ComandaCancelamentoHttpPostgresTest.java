@@ -62,7 +62,7 @@ class ComandaCancelamentoHttpPostgresTest {
         b.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));
         return client.send(b.build(),HttpResponse.BodyHandlers.ofString());
     }
-    HttpResponse<String> cancel(String body,String token)throws Exception{return request("PATCH","/api/comandas/1/cancelar",body,token);}
+    HttpResponse<String> cancel(String body,String token)throws Exception{return request("PATCH","/api/comandas/1/cancelar-com-motivo",body,token);}
     @Test void authenticatesRealSignedTokensAndEnforcesRoles()throws Exception{
         String body="{\"motivo\":\"Aberta por engano\"}";
         assertEquals(401,cancel(body,null).statusCode());
@@ -93,7 +93,7 @@ class ComandaCancelamentoHttpPostgresTest {
         assertFalse(details.get("canceladaEm").isNull());
         assertEquals(409,cancel("{\"motivo\":\"Outro motivo\"}",employee()).statusCode());
         sql("INSERT INTO comandavision.comandas(identificacao) VALUES ('Vazia fixture')");
-        var min=request("PATCH","/api/comandas/2/cancelar","{\"motivo\":\" abc \",\"canceladaPor\":\""+OWNER+"\"}",employee());
+        var min=request("PATCH","/api/comandas/2/cancelar-com-motivo","{\"motivo\":\" abc \",\"canceladaPor\":\""+OWNER+"\"}",employee());
         assertEquals(200,min.statusCode(),min.body());
         assertEquals(EMPLOYEE,json.readTree(min.body()).get("canceladaPor").asText());
     }
@@ -135,4 +135,23 @@ class ComandaCancelamentoHttpPostgresTest {
             }
         }
     }
+    @Test void legacyOwnerWithoutBodyIsAuditedAndEmployeeIsDenied() throws Exception {
+        assertEquals(401, request("PATCH", "/api/comandas/1/cancelar", null, null).statusCode());
+        assertEquals(403, request("PATCH", "/api/comandas/1/cancelar", null, employee()).statusCode());
+        assertEquals(403, request("PATCH", "/api/comandas/1/cancelar", "{\"motivo\":\"Valido\"}", employee()).statusCode());
+        var result = request("PATCH", "/api/comandas/1/cancelar", null, owner());
+        assertEquals(200, result.statusCode(), result.body());
+        var record = json.readTree(result.body());
+        assertEquals(OWNER, record.get("canceladaPor").asText());
+        assertEquals("Motivo não coletado pelo aplicativo legado", record.get("motivoCancelamento").asText());
+        assertFalse(record.get("canceladaEm").isNull());
+        assertEquals(1, record.get("itens").size());
+    }
+    @Test void legacyRejectsInvalidBodyAndPreservesFinancialRestrictions() throws Exception {
+        assertEquals(400, request("PATCH", "/api/comandas/1/cancelar", "{}", owner()).statusCode());
+        sql("INSERT INTO comandavision.pagamentos(comanda_id,forma,status,valor) VALUES(1,'PIX','PENDENTE',5)");
+        assertEquals(409, request("PATCH", "/api/comandas/1/cancelar", null, owner()).statusCode());
+        assertEquals("ABERTA", json.readTree(request("GET", "/api/comandas/1", null, owner()).body()).get("status").asText());
+    }
+
 }

@@ -32,6 +32,7 @@ public class SecurityConfig {
                                                 // Avisos do Mercado Pago: sem login, validados pela assinatura x-signature.
                                                 .requestMatchers(HttpMethod.POST, "/webhooks/mercadopago")
                                                 .permitAll()
+                                                .requestMatchers(HttpMethod.PATCH, "/api/comandas/*/cancelar").hasRole("DONO")
                                                 .requestMatchers(HttpMethod.DELETE, "/api/produtos/*", "/api/categorias/*").hasRole("DONO")
                                                 .requestMatchers("/api/dashboard/**", "/api/usuarios/**")
                                                 .hasRole("DONO")

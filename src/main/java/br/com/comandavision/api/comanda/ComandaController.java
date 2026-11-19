@@ -149,7 +149,7 @@ public class ComandaController {
             @ApiResponse(responseCode = "404", description = "Comanda não encontrada", content = @Content(schema = @Schema(implementation = ErroResponse.class))),
             @ApiResponse(responseCode = "409", description = "A comanda não está aberta ou possui pagamento/cobrança Pix", content = @Content(schema = @Schema(implementation = ErroResponse.class)))
     })
-    @PatchMapping("/{id}/cancelar")
+    @PatchMapping("/{id}/cancelar-com-motivo")
     public ComandaDetalhadaResponse cancelar(
             @PathVariable Long id,
             @Valid @RequestBody CancelarComandaRequest request,
@@ -157,4 +157,15 @@ public class ComandaController {
         // O autor vem do token validado, nunca do corpo da requisição.
         return comandaService.cancelar(id, request, UUID.fromString(jwt.getSubject()));
     }
+    @Operation(summary = "Cancelar pelo aplicativo legado", description = "Compatibilidade exclusiva DONO. Sem corpo, registra explicitamente que o aplicativo legado nao coletou motivo; nao inventa motivo do usuario.")
+    @PatchMapping("/{id}/cancelar")
+    public ComandaDetalhadaResponse cancelarLegado(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) CancelarComandaRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        var audit = request == null
+                ? new CancelarComandaRequest("Motivo não coletado pelo aplicativo legado") : request;
+        return comandaService.cancelar(id, audit, UUID.fromString(jwt.getSubject()));
+    }
+
 }

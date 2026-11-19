@@ -142,7 +142,7 @@ V10 adiciona a chave de idempotência dos pagamentos. V11 registra motivo, usuá
 
 ### Cancelamento de comanda
 
-`PATCH /api/comandas/{id}/cancelar` com corpo `{"motivo": "..."}` (3 a 500 caracteres após remover espaços nas extremidades). DONO e FUNCIONARIO podem cancelar uma comanda `ABERTA`, com ou sem itens; os itens e valores são preservados. O autor é o `sub` do JWT e a data é do servidor. A comanda é recusada (409) se não estiver aberta ou se tiver qualquer pagamento ou cobrança Pix vinculada, em qualquer status. O cancelamento não estorna nem cancela cobranças.
+`PATCH /api/comandas/{id}/cancelar-com-motivo` com corpo `{"motivo": "..."}` (3 a 500 caracteres após remover espaços nas extremidades). DONO e FUNCIONARIO podem cancelar uma comanda `ABERTA`, com ou sem itens; os itens e valores são preservados. O autor é o `sub` do JWT e a data é do servidor. A comanda é recusada (409) se não estiver aberta ou se tiver qualquer pagamento ou cobrança Pix vinculada, em qualquer status. O cancelamento não estorna nem cancela cobranças.
 
 ## Pagamentos e Pix
 
@@ -213,16 +213,16 @@ Migrações aplicadas não possuem rollback automático. A ausência de erros no
 
 ### Publicação coordenada do cancelamento auditável
 
-Esta alteração foi preparada em branch isolada; nenhum deploy ou migração de produção foi realizado.
+O candidato de compatibilidade preserva o endpoint legado e oferece rota estrita para o app atualizado. Conferir o estado real do banco antes de publicar; nao presumir que a branch local implica banco inalterado.
 
-- Publicar API e aplicativo de forma coordenada. O aplicativo antigo envia cancelamento sem corpo e receberá 400 na API nova: não existe fallback sem motivo.
+- App novo: `PATCH /api/comandas/{id}/cancelar-com-motivo` exige motivo para DONO/FUNCIONARIO. App legado: `PATCH /api/comandas/{id}/cancelar` permite apenas DONO; corpo ausente grava "Motivo não coletado pelo aplicativo legado", autor autenticado e data. Corpo presente invalido e recusado. Mesmas protecoes financeiras e de historico.
 - A V12 adiciona colunas anuláveis e não preenche dados inventados no histórico. Antes de publicar, seguir o backup lógico e procedimento de homologação do projeto.
 - A V12 também recusa uma nova transição para CANCELADA sem autor, motivo e data. Uma instância antiga da API não deve coexistir atendendo cancelamentos após a migração; ela falhará em vez de criar cancelamento sem auditoria.
 - Cancelamentos legados permanecem legíveis, sem autor/motivo quando não registrados. O nome do autor fica nulo nesta versão; o UUID autenticado é preservado e exibido como alternativa pelo aplicativo.
 - Qualquer pagamento ou cobrança Pix vinculado bloqueia o cancelamento, mesmo cancelado/estornado. Não há estorno automático nem alteração da reconciliação/webhook.
 - Não reverter a migração apagando auditoria. Em caso de falha no lançamento, desabilitar temporariamente a operação ou aplicar correção progressiva preservando os dados.
 
-Validação local: Maven offline com `-Dtest=!ComandavisionApiApplicationTests`, PostgreSQL 18 descartável restrito ao localhost e mocks do provedor. O teste `contextLoads` foi excluído porque inicia a configuração real da aplicação. Nenhuma consulta ao banco de produção ou cobrança real foi realizada. A aprovação local não substitui homologação visual do aplicativo nem teste de implantação.
+Isolamento de testes: contextLoads esta em quarentena (@Disabled). O classpath de testes agora instala guardrail que desativa Flyway/SQL init automaticos e sobrescreve conexoes e clientes externos com loopback fechado. Surefire remove variaveis de credenciais e configuracoes externas. Fixtures PostgreSQL exigem explicitamente banco descartavel local comandavision_test. Nao confiar apenas em COMANDAVISION_TEST_DB_URL para isolar um contexto Spring padrao.
 ### Validação HTTP integrada isolada
 
 `ComandaCancelamentoHttpPostgresTest` inicia Tomcat real em porta aleatória no endereço `127.0.0.1`, usa os filtros de segurança/controladores/serviços/repositórios reais e PostgreSQL descartável. A autenticação usa tokens HS256 sintéticos exclusivos de teste, não credenciais Supabase. Abrange permissões DONO/FUNCIONARIO, ausência/expiração/adulteração de token, papel inválido, motivos inválidos e limites, autor forjado, persistência do histórico, impedimento de mutações e pagamentos após cancelar, cobrança Pix expirada localmente e dez corridas HTTP entre fechar/cancelar.
@@ -246,4 +246,4 @@ Antes de publicar, confirmar schema/versao Flyway reais e backup logico recupera
 
 As migracoes V12-V14 sao incrementais e nao removem registros. Podem tomar travas durante alteracoes/backfill; programar janela adequada. Nao editar checksums de migracoes ja aplicadas. Em falha, preferir correcao incremental; nao restaurar backup sobre transacoes novas sem plano de recuperacao. Reverter apenas o binario para a API antiga nao restaura cancelamento: o gatilho V12 continua exigindo auditoria.
 
-Validacao local: suite completa com PostgreSQL descartavel, testes de concorrencia adicionar/excluir e fechar/remover, preservacao de marca V13, multiplos vinculos e historico financeiro. Reproducao HTTP isolada adicional confirmou 409 com vinculo, remocao de item204, exclusao FUNCIONARIO403, DONO204 sem vinculo e GET404 apos exclusao. Nenhum desses testes utiliza contas ou pagamentos reais.
+As fixtures PostgreSQL e HTTP isoladas validam concorrencia, marcas V13/V14 e permissoes. A suite completa anterior nao era integralmente isolada: contextLoads herdou configuracao externa e aplicou V12-V14. Essa evidencia invalida afirmacoes anteriores de ausencia de acesso externo pela suite completa. O guardrail persistente foi adicionado para impedir recorrencia; logs originais foram preservados.
