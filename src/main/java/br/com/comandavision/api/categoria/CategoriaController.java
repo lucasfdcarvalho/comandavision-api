@@ -77,4 +77,11 @@ public class CategoriaController {
     public CategoriaResponse atualizar(@PathVariable Long id, @Valid @RequestBody AtualizarCategoriaRequest request) {
         return categoriaService.atualizar(id, request);
     }
+
+    @GetMapping("/contagens")
+    public java.util.Map<String, Long> contagens() { return categoriaService.contagens(); }
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void excluir(@PathVariable Long id) { categoriaService.excluir(id); }
+
 }

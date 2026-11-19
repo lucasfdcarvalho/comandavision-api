@@ -231,3 +231,19 @@ A configuração `CancelamentoHttpFixture` existe somente em `src/test`, usa `@T
 
 Esses testes comprovam a integração HTTP/API/banco local. Não validam assinatura/infraestrutura de autenticação Supabase de produção, cobrança real, comportamento visual nativo Android/iOS nem publicação. Tokens e chave sintética de fixture não devem ser usados fora do harness local.
 Resultado da rodada ampliada local: 203 testes, zero falhas/erros/ignorados. O teste de inicializacao real contextLoads permaneceu excluido. A rodada encontrou e corrigiu aceitacao de motivos visualmente vazios com NBSP/BOM; DTO e dominio agora compartilham normalizacao de espacos Unicode.
+
+## Catalogo: paginacao e exclusao protegida
+
+As rotas antigas de listagem continuam disponiveis. `GET /api/produtos/paginados?page=0&size=20&busca=&ativo=true&categoriaId=1` retorna Spring Page; pagina inicia em zero, size entre 1 e 100, busca literal por nome (ate 120 caracteres), status/categoria opcionais. Ordenacao por nome e ID. `GET /api/categorias/contagens` retorna objeto com IDs como chaves e contagens incluindo produtos inativos e categorias vazias.
+
+Somente DONO pode `DELETE /api/categorias/{id}` e `DELETE /api/produtos/{id}`. Categoria deve estar sem produtos, inclusive inativos. Produto exige ausencia de vinculos atuais e de historico protegido. `exclusaoPermitida` no DTO e apenas dica; a transacao revalida. A resposta imediata de criacao e conservadora ate reler defaults do banco.
+
+V13 preserva permanentemente os produtos anteriores, pois itens removidos nao permitem reconstruir o historico. V14 mantem todas essas marcas e contabiliza vinculos atuais. Produto adicionado e depois removido de comanda nova aberta pode ser excluido se nao houver outro vinculo/historico. Fechamento, cancelamento ou qualquer pagamento protegem o historico, mesmo apos estorno/remocao/reabertura. Comandas anteriores a V14 permanecem conservadoramente historicas. Nao zerar marcas para liberar exclusoes.
+
+### Publicacao e recuperacao
+
+Antes de publicar, confirmar schema/versao Flyway reais e backup logico recuperavel do banco de destino, testar restauracao em banco separado, coordenar app com motivo de cancelamento obrigatorio e verificar deploy Render. Os testes locais nao comprovam backup da producao. Nao executar suites que recriam schemas em producao.
+
+As migracoes V12-V14 sao incrementais e nao removem registros. Podem tomar travas durante alteracoes/backfill; programar janela adequada. Nao editar checksums de migracoes ja aplicadas. Em falha, preferir correcao incremental; nao restaurar backup sobre transacoes novas sem plano de recuperacao. Reverter apenas o binario para a API antiga nao restaura cancelamento: o gatilho V12 continua exigindo auditoria.
+
+Validacao local: suite completa com PostgreSQL descartavel, testes de concorrencia adicionar/excluir e fechar/remover, preservacao de marca V13, multiplos vinculos e historico financeiro. Reproducao HTTP isolada adicional confirmou 409 com vinculo, remocao de item204, exclusao FUNCIONARIO403, DONO204 sem vinculo e GET404 apos exclusao. Nenhum desses testes utiliza contas ou pagamentos reais.

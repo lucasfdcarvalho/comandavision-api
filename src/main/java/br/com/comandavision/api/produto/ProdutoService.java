@@ -87,4 +87,34 @@ public class ProdutoService {
 
         return ProdutoResponse.from(produto);
     }
+
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<ProdutoResponse> listarPaginados(int page, int size, String busca, Boolean ativo, Long categoriaId) {
+        if (page < 0 || size < 1 || size > 100 || (categoriaId != null && categoriaId < 1))
+            throw new CatalogoParametroException("Pagina deve ser >= 0, tamanho entre 1 e 100 e categoria positiva");
+        String termo = busca == null ? "" : busca.strip();
+        if (termo.length() > 120) throw new CatalogoParametroException("Busca deve ter no maximo 120 caracteres");
+        org.springframework.data.jpa.domain.Specification<Produto> filtros = (root, query, cb) -> {
+            var predicados = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
+            if (ativo != null) predicados.add(cb.equal(root.get("ativo"), ativo));
+            if (categoriaId != null) predicados.add(cb.equal(root.get("categoria").get("id"), categoriaId));
+            if (!termo.isEmpty()) {
+                String literal = termo.toLowerCase(java.util.Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+                predicados.add(cb.like(cb.lower(root.get("nome")), "%" + literal + "%", '\\'));
+            }
+            return cb.and(predicados.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        };
+        return produtoRepository.findAll(filtros,
+            org.springframework.data.domain.PageRequest.of(page, size, Sort.by("nome").ascending().and(Sort.by("id"))))
+            .map(ProdutoResponse::from);
+    }
+
+
+    @Transactional
+    public void excluir(Long id) {
+        if (!produtoRepository.existsById(id)) throw new ProdutoNaoEncontradoException(id);
+        if (produtoRepository.excluirNuncaUtilizado(id) == 0)
+            throw new CatalogoConflitoException("Produto utilizado ou com historico anterior nao verificavel. Inative o produto para preservar o historico");
+    }
+
 }

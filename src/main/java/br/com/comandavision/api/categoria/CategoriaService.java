@@ -53,4 +53,23 @@ public class CategoriaService {
 
         return CategoriaResponse.from(categoria);
     }
+
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Long> contagens() {
+        var resultado = new java.util.LinkedHashMap<String, Long>();
+        for (Object[] linha : categoriaRepository.contarProdutosPorCategoria())
+            resultado.put(linha[0].toString(), ((Number) linha[1]).longValue());
+        return resultado;
+    }
+    @Transactional
+    public void excluir(Long id) {
+        Categoria categoria = categoriaRepository.findById(id).orElseThrow(() -> new CategoriaNaoEncontradaException(id));
+        if (categoriaRepository.possuiProdutos(id))
+            throw new br.com.comandavision.api.produto.CatalogoConflitoException(
+                "Categoria possui produtos vinculados, inclusive inativos. Reorganize os produtos ou inative a categoria");
+        // FK ON DELETE RESTRICT protege contra novos vinculos concorrentes.
+        categoriaRepository.delete(categoria);
+        categoriaRepository.flush();
+    }
+
 }

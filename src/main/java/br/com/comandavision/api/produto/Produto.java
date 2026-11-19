@@ -44,6 +44,15 @@ public class Produto {
     @Column(nullable = false)
     private boolean ativo = true;
 
+    // Mantido somente pelos defaults/triggers do banco; ausencia em objeto novo nao autoriza exclusao.
+    @Column(name = "historico_protegido", insertable = false, updatable = false)
+    private Boolean historicoProtegido;
+
+    @Column(name = "vinculos_atuais", insertable = false, updatable = false)
+    private Long vinculosAtuais;
+
+    public boolean isExclusaoPermitida() { return Boolean.FALSE.equals(historicoProtegido) && Long.valueOf(0).equals(vinculosAtuais); }
+
     @CreationTimestamp
     @Column(name = "criado_em", nullable = false, updatable = false)
     private OffsetDateTime criadoEm;

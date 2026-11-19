@@ -78,4 +78,20 @@ public class ProdutoController {
     public ProdutoResponse atualizar(@PathVariable Long id, @Valid @RequestBody AtualizarProdutoRequest request) {
         return produtoService.atualizar(id, request);
     }
+
+    @GetMapping("/paginados")
+    public org.springframework.data.domain.Page<ProdutoResponse> listarPaginados(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "20") int size,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String busca,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Boolean ativo,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long categoriaId) {
+        return produtoService.listarPaginados(page, size, busca, ativo, categoriaId);
+    }
+
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void excluir(@PathVariable Long id) { produtoService.excluir(id); }
+
 }
