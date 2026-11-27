@@ -21,6 +21,10 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.web.client.ResourceAccessException;
+import java.util.Map;
+import br.com.comandavision.api.usuario.supabase.SupabaseAdminClient;
+import br.com.comandavision.api.usuario.supabase.UsuarioSupabase;
 import org.hibernate.exception.ConstraintViolationException;
 import java.sql.SQLException;
 import org.postgresql.util.PSQLException;
@@ -52,8 +56,43 @@ public class ComandaServiceTest {
     @Mock
     private ProdutoRepository produtoRepository;
 
+    @Mock
+    private SupabaseAdminClient supabaseAdminClient;
+
     @InjectMocks
     private ComandaService comandaService;
+
+    @Test
+    void deveResolverNomeNoHistoricoSemAlterarRegistroOriginal() {
+        UUID autor = UUID.randomUUID();
+        Comanda comanda = new Comanda("Mesa de teste", null);
+        comanda.cancelar("Pedido duplicado", autor, null);
+        when(comandaRepository.findById(7L)).thenReturn(Optional.of(comanda));
+        when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(7L)).thenReturn(List.of());
+        when(supabaseAdminClient.buscarUsuario(autor))
+                .thenReturn(new UsuarioSupabase(autor, null, Map.of("nome", "  Maria Silva  "), null, null, null));
+
+        var resposta = comandaService.buscarPorId(7L);
+
+        assertEquals(autor, resposta.canceladaPor());
+        assertEquals("Maria Silva", resposta.canceladaPorNome());
+        assertNull(comanda.getCanceladaPorNome());
+    }
+
+    @Test
+    void deveManterHistoricoDisponivelSeAuthFalhar() {
+        UUID autor = UUID.randomUUID();
+        Comanda comanda = new Comanda("Mesa de teste", null);
+        comanda.cancelar("Pedido duplicado", autor, null);
+        when(comandaRepository.findById(7L)).thenReturn(Optional.of(comanda));
+        when(itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(7L)).thenReturn(List.of());
+        when(supabaseAdminClient.buscarUsuario(autor)).thenThrow(new ResourceAccessException("timeout"));
+
+        var resposta = comandaService.buscarPorId(7L);
+
+        assertEquals(autor, resposta.canceladaPor());
+        assertNull(resposta.canceladaPorNome());
+    }
 
     @Test
     void deveMapearComandasAReceberSemRecalcularValores() {

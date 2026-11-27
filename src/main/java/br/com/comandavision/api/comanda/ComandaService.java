@@ -5,6 +5,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.postgresql.util.PSQLException;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,6 +23,9 @@ import br.com.comandavision.api.produto.ProdutoInativoException;
 import br.com.comandavision.api.produto.ProdutoNaoEncontradoException;
 import br.com.comandavision.api.produto.ProdutoRepository;
 
+import br.com.comandavision.api.usuario.GestaoUsuariosIndisponivelException;
+import br.com.comandavision.api.usuario.supabase.SupabaseAdminClient;
+
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -29,12 +33,14 @@ public class ComandaService {
     private final ComandaRepository comandaRepository;
     private final ItemComandaRepository itemComandaRepository;
     private final ProdutoRepository produtoRepository;
+    private final SupabaseAdminClient supabaseAdminClient;
 
     public ComandaService(ComandaRepository comandaRepository, ItemComandaRepository itemComandaRepository,
-            ProdutoRepository produtoRepository) {
+            ProdutoRepository produtoRepository, SupabaseAdminClient supabaseAdminClient) {
         this.comandaRepository = comandaRepository;
         this.itemComandaRepository = itemComandaRepository;
         this.produtoRepository = produtoRepository;
+        this.supabaseAdminClient = supabaseAdminClient;
     }
 
     @Transactional
@@ -90,7 +96,11 @@ public class ComandaService {
 
         List<ItemComanda> itens = itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(id);
 
-        return ComandaDetalhadaResponse.from(comanda, itens);
+        String nome = comanda.getCanceladaPorNome();
+        if ((nome == null || nome.isBlank()) && comanda.getCanceladaPor() != null) {
+            nome = buscarNomeDoResponsavel(comanda.getCanceladaPor());
+        }
+        return ComandaDetalhadaResponse.from(comanda, itens, nome);
     }
 
     // Toda mutação trava a comanda antes de verificar o status: duas operações
@@ -202,6 +212,7 @@ public class ComandaService {
             throw new CancelamentoComandaInvalidoException("O motivo do cancelamento é obrigatório");
         }
 
+        String nome = buscarNomeDoResponsavel(autorId);
         Comanda comanda = travarAberta(id);
 
         if (comandaRepository.existePagamentoVinculado(id)
@@ -211,10 +222,19 @@ public class ComandaService {
 
         List<ItemComanda> itens = itemComandaRepository.findByComandaIdOrderByCriadoEmAsc(id);
 
-        // Não há fonte confiável de nome no servidor sem consultar o Supabase (rede).
-        // O user_metadata do JWT pode ser editado pelo próprio usuário, então não é usado.
-        comanda.cancelar(request.motivo(), autorId, null);
+        comanda.cancelar(request.motivo(), autorId, nome);
 
         return ComandaDetalhadaResponse.from(comanda, itens);
+    }
+    private String buscarNomeDoResponsavel(UUID autorId) {
+        try {
+            var perfil = supabaseAdminClient.buscarUsuario(autorId);
+            if (perfil == null || !autorId.equals(perfil.id())) return null;
+            String nome = perfil.nome();
+            return nome == null ? null : nome.strip();
+        } catch (GestaoUsuariosIndisponivelException | RestClientException exception) {
+            // Nome indisponivel nao pode bloquear o cancelamento nem a consulta ao historico.
+            return null;
+        }
     }
 }

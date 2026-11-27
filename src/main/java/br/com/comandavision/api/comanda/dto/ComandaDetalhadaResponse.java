@@ -28,6 +28,13 @@ public record ComandaDetalhadaResponse(
         public static ComandaDetalhadaResponse from(
                         Comanda comanda,
                         List<ItemComanda> itens) {
+                return from(comanda, itens, comanda.getCanceladaPorNome());
+        }
+
+        public static ComandaDetalhadaResponse from(
+                        Comanda comanda,
+                        List<ItemComanda> itens,
+                        String nomeResponsavel) {
 
                 List<ItemComandaResponse> itensResponse = itens.stream()
                                 .map(ItemComandaResponse::from)
@@ -48,7 +55,7 @@ public record ComandaDetalhadaResponse(
                                 itensResponse,
                                 total,
                                 comanda.getCanceladaPor(),
-                                comanda.getCanceladaPorNome(),
+                                nomeResponsavel,
                                 comanda.getMotivoCancelamento(),
                                 comanda.getCanceladaEm());
         }
